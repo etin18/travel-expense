@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>旅遊記帳</title>
+<meta name="description" content="快速記錄旅遊花費，資料存進 Google 試算表">
+<meta name="theme-color" content="#2a78d6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a19" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="旅遊記帳">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ========== 頂部 ========== -->
+  <header class="topbar">
+    <div class="topbar__row">
+      <h1 class="topbar__title" id="topbar-title">旅遊記帳</h1>
+      <button class="sync-chip" id="sync-chip" type="button" aria-live="polite">
+        <span class="sync-chip__dot"></span>
+        <span class="sync-chip__text" id="sync-text">尚未設定</span>
+      </button>
+    </div>
+
+    <!-- 記帳頁 / 統計頁共用的總覽數字 -->
+    <div class="summary" id="summary" hidden>
+      <div class="summary__label" id="summary-label">旅程總花費</div>
+      <div class="summary__value" id="summary-value">$0</div>
+      <div class="summary__meta" id="summary-meta">還沒有任何記錄</div>
+    </div>
+  </header>
+
+  <!-- ========== 內容 ========== -->
+  <main class="main" id="main">
+
+    <!-- ---------- 記帳清單 ---------- -->
+    <section class="page" id="page-list" aria-label="記帳清單">
+      <div class="list" id="list"></div>
+
+      <div class="empty" id="list-empty" hidden>
+        <div class="empty__icon" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="56" height="56" fill="none">
+            <path d="M12 8h24v30l-4-3-4 3-4-3-4 3-4-3-4 3V8z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M18 17h12M18 24h12M18 31h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <p class="empty__title">還沒有任何花費</p>
+        <p class="empty__hint">點右下角的 ＋ 記下第一筆</p>
+      </div>
+    </section>
+
+    <!-- ---------- 統計 ---------- -->
+    <section class="page" id="page-stats" aria-label="統計" hidden>
+
+      <div class="card">
+        <h2 class="card__title">誰付了多少</h2>
+        <p class="card__sub" id="payer-chart-sub">依付款人統計</p>
+
+        <div class="stackbar" id="payer-stackbar" role="img" aria-label="各付款人金額佔比"></div>
+
+        <ul class="legend" id="payer-legend"></ul>
+      </div>
+
+      <div class="card">
+        <h2 class="card__title">每日花費</h2>
+        <p class="card__sub" id="daily-chart-sub">點柱子看當日金額</p>
+        <div class="chart" id="daily-chart"></div>
+      </div>
+
+      <div class="empty" id="stats-empty" hidden>
+        <p class="empty__title">還沒有資料可以統計</p>
+        <p class="empty__hint">記幾筆花費後這裡就會出現圖表</p>
+      </div>
+    </section>
+
+    <!-- ---------- 設定 ---------- -->
+    <section class="page" id="page-settings" aria-label="設定" hidden>
+
+      <div class="card">
+        <h2 class="card__title">Google 試算表連線</h2>
+        <p class="card__sub">貼上 Apps Script 部署後產生的網址（結尾是 /exec）</p>
+        <input class="input" id="api-url" type="url" inputmode="url"
+               placeholder="https://script.google.com/macros/s/.../exec"
+               autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div class="row-btns">
+          <button class="btn btn--primary" id="btn-save-api" type="button">儲存並測試</button>
+          <button class="btn" id="btn-sync-now" type="button">立即同步</button>
+        </div>
+        <p class="hint" id="api-status"></p>
+      </div>
+
+      <div class="card">
+        <h2 class="card__title">付款人</h2>
+        <p class="card__sub">記帳時可以直接選，也可以在記帳畫面隨手新增</p>
+        <ul class="payer-admin" id="payer-admin"></ul>
+        <div class="row-btns">
+          <input class="input input--inline" id="new-payer" type="text"
+                 placeholder="新增付款人姓名" maxlength="20" autocomplete="off">
+          <button class="btn btn--primary" id="btn-add-payer" type="button">新增</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card__title">收據照片</h2>
+        <p class="card__sub">照片只存在這支手機，不會上傳到試算表</p>
+        <div class="kv"><span>已存照片</span><strong id="photo-count">0 張</strong></div>
+        <div class="kv"><span>佔用空間</span><strong id="photo-size">0 MB</strong></div>
+        <p class="hint hint--warn">清除瀏覽器資料或換手機，照片會消失（文字帳目在試算表裡不受影響）。</p>
+        <button class="btn btn--danger" id="btn-clear-photos" type="button">清除全部照片</button>
+      </div>
+
+      <div class="card">
+        <h2 class="card__title">資料</h2>
+        <div class="kv"><span>總筆數</span><strong id="stat-count">0</strong></div>
+        <div class="kv"><span>待同步</span><strong id="stat-pending">0</strong></div>
+        <div class="kv"><span>最後同步</span><strong id="stat-lastsync">—</strong></div>
+        <div class="row-btns">
+          <button class="btn" id="btn-export" type="button">匯出 CSV</button>
+        </div>
+      </div>
+
+      <p class="version">旅遊記帳 · 資料存於你的 Google 試算表</p>
+    </section>
+
+  </main>
+
+  <!-- ========== 浮動新增鈕 ========== -->
+  <button class="fab" id="fab" type="button" aria-label="新增一筆花費">
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+  </button>
+
+  <!-- ========== 底部分頁 ========== -->
+  <nav class="tabbar" role="tablist">
+    <button class="tab is-active" data-page="list" role="tab" aria-selected="true" type="button">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+        <path d="M4 6h16M4 12h16M4 18h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span>記帳</span>
+    </button>
+    <button class="tab" data-page="stats" role="tab" aria-selected="false" type="button">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+        <path d="M5 19V10M12 19V5M19 19v-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span>統計</span>
+    </button>
+    <button class="tab" data-page="settings" role="tab" aria-selected="false" type="button">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="2"/>
+        <path d="M12 3v2.2M12 18.8V21M21 12h-2.2M5.2 12H3M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6M18.4 18.4l-1.6-1.6M7.2 7.2L5.6 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span>設定</span>
+    </button>
+  </nav>
+
+</div>
+
+<!-- ========== 新增 / 編輯表單 ========== -->
+<div class="scrim" id="scrim" hidden></div>
+
+<div class="sheet" id="entry-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+  <div class="sheet__grip" aria-hidden="true"></div>
+
+  <div class="sheet__head">
+    <button class="sheet__cancel" id="btn-cancel" type="button">取消</button>
+    <h2 class="sheet__title" id="sheet-title">記一筆</h2>
+    <button class="sheet__del" id="btn-delete" type="button" hidden>刪除</button>
+  </div>
+
+  <form class="sheet__body" id="entry-form" novalidate>
+
+    <label class="field">
+      <span class="field__label">項目</span>
+      <input class="input" id="f-item" type="text" placeholder="晚餐、車票、住宿…"
+             maxlength="40" autocomplete="off" enterkeyhint="next" required>
+    </label>
+
+    <label class="field">
+      <span class="field__label">金額</span>
+      <div class="amount-wrap">
+        <span class="amount-wrap__sign" aria-hidden="true">$</span>
+        <input class="input input--amount" id="f-amount" type="text"
+               inputmode="decimal" placeholder="0" autocomplete="off"
+               enterkeyhint="done" required>
+      </div>
+    </label>
+
+    <div class="field">
+      <span class="field__label">誰付的</span>
+      <div class="chips" id="payer-chips"></div>
+    </div>
+
+    <div class="field">
+      <span class="field__label">日期</span>
+      <div class="chips" id="date-chips">
+        <button class="chip" data-offset="0" type="button">今天</button>
+        <button class="chip" data-offset="-1" type="button">昨天</button>
+        <input class="input input--date" id="f-date" type="date" required>
+      </div>
+    </div>
+
+    <details class="more">
+      <summary class="more__toggle">備註與照片</summary>
+
+      <label class="field">
+        <span class="field__label">備註</span>
+        <input class="input" id="f-note" type="text" placeholder="選填" maxlength="60" autocomplete="off">
+      </label>
+
+      <div class="field">
+        <span class="field__label">收據照片</span>
+        <div class="photo-row">
+          <label class="photo-btn" id="photo-btn">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
+              <path d="M4 8h3l1.5-2h7L17 8h3v11H4V8z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+              <circle cx="12" cy="13" r="3.2" stroke="currentColor" stroke-width="1.8"/>
+            </svg>
+            <span id="photo-btn-text">拍照或選圖</span>
+            <input type="file" id="f-photo" accept="image/*" hidden>
+          </label>
+          <div class="photo-preview" id="photo-preview" hidden>
+            <img id="photo-preview-img" alt="收據預覽">
+            <button class="photo-preview__x" id="btn-remove-photo" type="button" aria-label="移除照片">✕</button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <p class="form-error" id="form-error" hidden></p>
+
+    <button class="btn btn--submit" id="btn-submit" type="submit">完成</button>
+  </form>
+</div>
+
+<!-- ========== 新增付款人的小輸入框 ========== -->
+<div class="sheet sheet--mini" id="payer-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="payer-sheet-title">
+  <div class="sheet__grip" aria-hidden="true"></div>
+  <h2 class="sheet__title" id="payer-sheet-title">新增付款人</h2>
+  <form class="sheet__body" id="payer-form">
+    <input class="input" id="f-new-payer" type="text" placeholder="姓名或暱稱"
+           maxlength="20" autocomplete="off" enterkeyhint="done" required>
+    <div class="row-btns">
+      <button class="btn" id="btn-payer-cancel" type="button">取消</button>
+      <button class="btn btn--primary" type="submit">新增</button>
+    </div>
+  </form>
+</div>
+
+<!-- ========== 照片檢視 ========== -->
+<div class="viewer" id="viewer" hidden>
+  <button class="viewer__close" id="viewer-close" type="button" aria-label="關閉">✕</button>
+  <img id="viewer-img" alt="收據照片">
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
