@@ -12,7 +12,20 @@
  * 兩個資料表都會在第一次呼叫時自動建立：
  *   「記帳資料」— 每一筆消費
  *   「付款人」  — 成員名單（在 App 內新增的付款人會存在這裡）
+ *
+ * ★★ 通關密語（重要，建議一定要設）★★
+ *   把下面的 SECRET 改成你自己的一組密語（英數字，例如 'travel2026kk'），
+ *   再到 App 設定頁填入「同一組」密語。這樣就算有人拿到你的網址，
+ *   沒有密語也讀不到、改不了你的資料。
+ *
+ *   ⚠️ 改好密語的這份程式是貼在「你自己的」Apps Script 編輯器裡，
+ *      密語只存在 Google 端。請「不要」把含有真實密語的版本貼回 GitHub
+ *      或任何公開的地方 —— 那等於把鑰匙公開。
+ *
+ *   （SECRET 留空字串代表不驗證，任何知道網址的人都能存取，僅供測試。）
  */
+
+var SECRET = '';   // ← 改成你自己的通關密語，例如 'travel2026kk'
 
 var SHEET_NAME = '記帳資料';
 var PAYER_SHEET_NAME = '付款人';
@@ -21,9 +34,12 @@ var PAYER_HEADERS = ['name', 'createdAt'];
 
 /* ---------- 進入點 ---------- */
 
+/**
+ * 用瀏覽器直接開這個網址時的回應。
+ * 不從這裡讀資料 —— 讀寫一律走 POST 並驗證密語，避免有人用 GET 繞過。
+ */
 function doGet(e) {
-  var params = (e && e.parameter) || {};
-  return respond(route({ action: params.action || 'list' }));
+  return respond({ ok: true, service: '旅遊記帳 API', message: '這是 API 端點，請從 App 使用。' });
 }
 
 function doPost(e) {
@@ -41,6 +57,13 @@ function doPost(e) {
  */
 function route(payload) {
   var action = payload.action || 'list';
+
+  // 通關密語驗證（SECRET 留空則略過）。放最前面，錯的密語連鎖都不用搶。
+  var expected = String(SECRET || '').trim();
+  if (expected && String(payload.secret || '').trim() !== expected) {
+    return { ok: false, error: '通關密語錯誤，請到設定頁確認', authError: true };
+  }
+
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);

@@ -12,6 +12,7 @@
 
 const LS = {
   apiUrl: 'te.apiUrl',
+  secret: 'te.secret',
   items: 'te.items',
   payers: 'te.payers',
   lastSync: 'te.lastSync',
@@ -27,6 +28,7 @@ const state = {
   items: [],
   payers: [],
   apiUrl: '',
+  secret: '',
   lastSync: null,
   syncing: false,
   page: 'list',
@@ -111,6 +113,7 @@ function toast(msg) {
 function loadLocal() {
   try {
     state.apiUrl = localStorage.getItem(LS.apiUrl) || '';
+    state.secret = localStorage.getItem(LS.secret) || '';
     state.items = JSON.parse(localStorage.getItem(LS.items) || '[]');
     state.payers = JSON.parse(localStorage.getItem(LS.payers) || '[]');
     state.lastSync = localStorage.getItem(LS.lastSync) || null;
@@ -235,31 +238,30 @@ function forgetThumb(id) {
    API（Google Apps Script）
    ========================================================================== */
 
-async function apiGet() {
-  const res = await fetch(`${state.apiUrl}?action=list&t=${Date.now()}`, {
-    method: 'GET',
-    redirect: 'follow',
-  });
-  if (!res.ok) throw new Error(`連線失敗（${res.status}）`);
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.error || '伺服器回報錯誤');
-  return data;
-}
-
-async function apiPost(payload) {
-  // Content-Type 用 text/plain 讓瀏覽器當成「簡單請求」，
-  // 才不會發出 Apps Script 無法回應的 OPTIONS 預檢。
+/**
+ * 所有讀寫都走 POST，密語放在 body 裡（不放網址，免得出現在伺服器日誌）。
+ * Content-Type 用 text/plain 讓瀏覽器當成「簡單請求」，
+ * 才不會發出 Apps Script 無法回應的 OPTIONS 預檢。
+ */
+async function apiCall(payload) {
   const res = await fetch(state.apiUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, secret: state.secret || '' }),
     redirect: 'follow',
   });
   if (!res.ok) throw new Error(`連線失敗（${res.status}）`);
   const data = await res.json();
-  if (!data.ok) throw new Error(data.error || '伺服器回報錯誤');
+  if (!data.ok) {
+    const err = new Error(data.error || '伺服器回報錯誤');
+    if (data.authError) err.authError = true; // 密語錯誤，讓上層特別提示
+    throw err;
+  }
   return data;
 }
+
+const apiGet = () => apiCall({ action: 'list' });
+const apiPost = (payload) => apiCall(payload);
 
 /* ==========================================================================
    同步
@@ -358,8 +360,10 @@ async function sync({ silent = true } = {}) {
   render();
   refreshSyncChip();
 
+  state.lastError = hadError || null;
+
   if (hadError) {
-    setSyncStatus('error', '同步失敗');
+    setSyncStatus('error', hadError.authError ? '密語錯誤' : '同步失敗');
     if (!silent) toast(hadError.message || '同步失敗');
     return false;
   }
@@ -630,6 +634,7 @@ function roundedTopBar(x, y, w, h, r) {
 
 async function renderSettings(items) {
   $('api-url').value = state.apiUrl;
+  $('api-secret').value = state.secret;
   $('stat-count').textContent = `${items.length} 筆`;
   $('stat-pending').textContent = `${pendingCount()} 筆`;
   $('stat-lastsync').textContent = state.lastSync
@@ -1052,13 +1057,21 @@ function bindEvents() {
     }
 
     state.apiUrl = url;
+    state.secret = $('api-secret').value.trim();
     localStorage.setItem(LS.apiUrl, url);
+    localStorage.setItem(LS.secret, state.secret);
     status.className = 'hint';
     status.textContent = '連線測試中…';
 
     const ok = await sync({ silent: false });
     status.className = ok ? 'hint is-ok' : 'hint is-error';
-    status.textContent = ok ? '連線成功，資料已同步' : '連線失敗，請確認部署設定是「任何人」都可存取';
+    if (ok) {
+      status.textContent = state.secret ? '連線成功，資料已同步（密語已啟用）' : '連線成功，資料已同步';
+    } else if (state.lastError && state.lastError.authError) {
+      status.textContent = '通關密語不對，請確認和後端 Code.gs 的 SECRET 一模一樣';
+    } else {
+      status.textContent = '連線失敗，請確認部署設定是「任何人」都可存取';
+    }
   });
 
   $('btn-sync-now').addEventListener('click', () => sync({ silent: false }));

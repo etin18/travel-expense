@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true   # 第一次執行時自動開啟 Pages
       - uses: actions/upload-pages-artifact@v3
         with:
           path: www          # 只發佈 App 本體，不含後端程式與開發腳本
