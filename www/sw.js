@@ -5,7 +5,7 @@
    絕對不快取，否則會讀到過期的帳目。
    ========================================================================== */
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `travel-expense-${VERSION}`;
 
 const SHELL = [
